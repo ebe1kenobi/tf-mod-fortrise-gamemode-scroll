@@ -54,43 +54,25 @@ namespace TFModFortRiseScroll
         Right = () => s.ScrollShape = 1 - s.ScrollShape
       });
 
-      // Mode camera (3 valeurs) ; les options propres au scroll sont cachees en
-      // FOLLOW PLAYERS (elles n'ont aucun effet dans ce mode).
-      string[] camNames = { "AUTO SCROLL", "FOLLOW LEADER", "FOLLOW PLAYERS" };
-      fields.Add(new Field
-      {
-        Label = "CAMERA",
-        Value = () => camNames[Calc.Clamp(s.ScrollCamera, 0, camNames.Length - 1)],
-        Left = () => s.ScrollCamera = (s.ScrollCamera + camNames.Length - 1) % camNames.Length,
-        Right = () => s.ScrollCamera = (s.ScrollCamera + 1) % camNames.Length
-      });
-      Func<bool> scrollMode = () => s.ScrollCamera != TFModFortRiseScrollSettings.CameraFollowPlayers;
-
       Field speed = IntField("SPEED", () => s.ScrollSpeed, v => s.ScrollSpeed = v, 1, 30);
-      speed.Visible = scrollMode;
       fields.Add(speed);
 
       // Acceleration progressive du scroll (0 = OFF) ; l'intervalle n'apparait
       // que si l'acceleration est active.
       Field accelAmount = IntField("ACCEL (+SPEED)", () => s.ScrollAccelAmount, v => s.ScrollAccelAmount = v, 0, 20);
       accelAmount.Value = () => s.ScrollAccelAmount == 0 ? "OFF" : "+" + s.ScrollAccelAmount;
-      accelAmount.Visible = scrollMode;
       fields.Add(accelAmount);
 
       Field accelEvery = IntField("ACCEL EVERY (s)", () => s.ScrollAccelEvery, v => s.ScrollAccelEvery = v, 1, 60);
-      accelEvery.Visible = () => scrollMode() && s.ScrollAccelAmount > 0;
+      accelEvery.Visible = () => s.ScrollAccelAmount > 0;
       fields.Add(accelEvery);
 
       fields.Add(IntField("LEVELS", () => s.ScrollMaxLevels, v => s.ScrollMaxLevels = v, 2, 30));
 
-      // Portail d'arrivee. Pas de notion de tour en follow players + square ->
-      // le portail n'y existe pas, on cache l'option dans ce cas.
-      Field goal = BoolField("GOAL PORTAL", () => s.ScrollGoalPortal, v => s.ScrollGoalPortal = v);
-      goal.Visible = () => scrollMode() || s.ScrollShape == TFModFortRiseScrollSettings.ShapeHorizontal;
-      fields.Add(goal);
+      fields.Add(BoolField("GOAL PORTAL", () => s.ScrollGoalPortal, v => s.ScrollGoalPortal = v));
 
       Field laps = IntField("LAPS (SQUARE)", () => s.ScrollLaps, v => s.ScrollLaps = v, 1, 10);
-      laps.Visible = () => s.ScrollGoalPortal && s.ScrollShape == TFModFortRiseScrollSettings.ShapeSquare && scrollMode();
+      laps.Visible = () => s.ScrollGoalPortal && s.ScrollShape == TFModFortRiseScrollSettings.ShapeSquare;
       fields.Add(laps);
 
       // Coffres : nombre + respawn. Le contenu (types de pickup) se regle dans
@@ -103,11 +85,10 @@ namespace TFModFortRiseScroll
       fields.Add(tRespawn);
 
       Field leaveBehind = BoolField("LEAVE BEHIND", () => s.ScrollLeaveBehind, v => s.ScrollLeaveBehind = v);
-      leaveBehind.Visible = scrollMode;
       fields.Add(leaveBehind);
 
       Field offscreenDeath = IntField("OFFSCREEN DEATH (s)", () => s.ScrollOffscreenDeathDelay, v => s.ScrollOffscreenDeathDelay = v, 1, 15);
-      offscreenDeath.Visible = () => scrollMode() && s.ScrollLeaveBehind;
+      offscreenDeath.Visible = () => s.ScrollLeaveBehind;
       fields.Add(offscreenDeath);
 
       fields.Add(BoolField("SAME SPAWN (RACE)", () => s.ScrollSameSpawn, v => s.ScrollSameSpawn = v));

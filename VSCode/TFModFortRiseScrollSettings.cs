@@ -6,12 +6,9 @@ namespace TFModFortRiseScroll
 {
   public class TFModFortRiseScrollSettings : ModuleSettings
   {
-    // Options du mode "shape" et "camera" (etaient des [SettingsOptions] en FR4).
-    // NB : ScrollCamera garde ses constantes historiques (AutoScroll=0,
-    // FollowPlayers=2) ; comme en FR4, l'index de l'option selectionnee (0/1) est
-    // stocke tel quel, la vraie UI de reglage etant la popup en jeu (UIScrollPopup).
+    // Option "shape" (etait un [SettingsOptions] en FR4). La vraie UI de reglage est
+    // la popup en jeu, UIScrollPopup.
     private static readonly string[] ShapeNames = ["Horizontal", "Square"];
-    private static readonly string[] CameraNames = ["Auto scroll", "Follow players"];
 
     private static string OptionName(string[] names, int index)
     {
@@ -32,7 +29,6 @@ namespace TFModFortRiseScroll
       settings.CreateOnOff("goal portal", ScrollGoalPortal, (x) => { ScrollGoalPortal = x; TFModFortRiseScrollModule.SaveSettingsNow(); });
       settings.CreateNumber("laps before goal (square)", ScrollLaps, (x) => { ScrollLaps = x; TFModFortRiseScrollModule.SaveSettingsNow(); }, 1, 10);
       settings.CreateNumber("number of levels", ScrollMaxLevels, (x) => { ScrollMaxLevels = x; TFModFortRiseScrollModule.SaveSettingsNow(); }, 2, 30);
-      settings.CreateOptions("camera", OptionName(CameraNames, ScrollCamera), CameraNames, (x) => { ScrollCamera = x.Item2; TFModFortRiseScrollModule.SaveSettingsNow(); });
       settings.CreateOnOff("leave players behind", ScrollLeaveBehind, (x) => { ScrollLeaveBehind = x; TFModFortRiseScrollModule.SaveSettingsNow(); });
       settings.CreateNumber("offscreen death delay (s)", ScrollOffscreenDeathDelay, (x) => { ScrollOffscreenDeathDelay = x; TFModFortRiseScrollModule.SaveSettingsNow(); }, 1, 15);
       settings.CreateNumber("treasure count", ScrollTreasureCount, (x) => { ScrollTreasureCount = x; TFModFortRiseScrollModule.SaveSettingsNow(); }, 0, 20);
@@ -84,13 +80,9 @@ namespace TFModFortRiseScroll
     // Nombre max de levels du monde a coller bout a bout.
     public int ScrollMaxLevels { get; set; } = 4;
 
-    // Mode camera. NB : FollowPlayers=2 est conserve pour compatibilite meme si
-    // l'index d'option stocke ne l'atteint pas (comportement identique a FortRise 4).
-    public const int CameraAutoScroll = 0;
-    //public const int CameraFollowLeader = 1;
-    public const int CameraFollowPlayers = 2;
-    public int ScrollCamera { get; set; } = CameraFollowPlayers;
-
+    // La camera de ce mode AVANCE, et c'est tout ce qu'elle fait. Le suivi des
+    // joueurs est parti dans son propre mod, LevelScroll : les deux ne partageaient
+    // que leur echafaudage, et un seul reglage cache separait deux jeux differents.
     // Option 2 : les retardataires sortent de l'ecran et meurent apres N secondes.
     public bool ScrollLeaveBehind { get; set; } = false;
     public int ScrollOffscreenDeathDelay { get; set; } = 3;

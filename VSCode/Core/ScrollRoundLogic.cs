@@ -103,35 +103,12 @@ namespace TFModFortRiseScroll
     // Plafond de la vitesse de scroll avec acceleration progressive, en
     // dixiemes de px/frame (60 = 6 px/frame, meme plafond que le suivi leader).
     private const float MAX_SPEED_TENTHS = 60f;
-    // Mode "follow players" (pas de scroll auto) : gain de recentrage sur la
-    // boite englobante des joueurs, vitesse max de la camera, et marge aux bords
-    // au-dela de laquelle le groupe est considere trop ecarte (camera figee).
-    private const float FOLLOW_GAIN = 0.08f;
-    private const float FOLLOW_MAX_SPEED = 6f;
-    private const float FOLLOW_EDGE_MARGIN = WINDOW_MARGIN;
-    // Murs invisibles aux bords (follow players) : epaisseur, et prolongement
-    // des murs lateraux au-dessus du haut de l'ecran (le haut est ouvert, mais
-    // un joueur qui saute au-dessus doit rester contenu sur les cotes).
-    private const int EDGE_WALL_THICK = 16;
-    private const int EDGE_WALL_EXTEND_UP = 80;
-    // Demi-hitbox joueur (8x14, offset -4/-6) : bords du clamp de securite
-    // alignes sur les surfaces des murs pour ne pas eloigner le joueur du mur
-    // (le wall-jump teste la collision a 2px du bord de la hitbox).
-    private const float PLAYER_HALF_W = 4f;
-    private const float PLAYER_FEET = 8f;
-
-    private static bool FollowPlayersMode =>
-      TFModFortRiseScrollModule.Settings.ScrollCamera == TFModFortRiseScrollSettings.CameraFollowPlayers;
 
     private bool scrollInit;
     private bool loopMode;
     // Frames ecoulees depuis que le scroll est actif (round demarre, zoom
     // d'intro termine), pour l'acceleration progressive.
     private float scrollTime;
-    // Murs invisibles du mode follow players (gauche, droite, bas) et le Level
-    // dans lequel ils ont ete crees (recrees a chaque nouveau round/scene).
-    private ScrollEdgeWall wallLeft, wallRight, wallBottom;
-    private Level wallsLevel;
     // Portail d'arrivee : instance courante, tours boucles (square), et round
     // gagne via le portail (fige le scroll, la fin de round est geree a part).
     private ScrollGoalPortal goalPortal;
@@ -168,20 +145,7 @@ namespace TFModFortRiseScroll
       // d'intro. Re-fait chaque frame de pre-round (cf. UpdateScroll) car les
       // joueurs peuvent ne pas encore etre dans level.Players au 1er frame
       // (ajout d'entites differe par le moteur).
-      if (FollowPlayersMode)
-        CenterCamOnPlayers(level);
       scrollInit = true;
-    }
-
-    // Place la fenetre camera centree sur la boite englobante des joueurs
-    // vivants, bornee aux limites du niveau. Ne bouge pas si aucun joueur.
-    private void CenterCamOnPlayers(Level level)
-    {
-      float minX, maxX, minY, maxY;
-      if (!PlayersBounds(level, out minX, out maxX, out minY, out maxY))
-        return;
-      camX = ClampCam((minX + maxX) / 2f - WinW / 2f, Math.Max(0f, ScrollLevelSystem.TotalWidthPixels - WinW));
-      camY = ClampCam((minY + maxY) / 2f - 120f, Math.Max(0f, ScrollLevelSystem.TotalHeightPixels - 240f));
     }
 
     // Rectangle a coins arrondis elliptiques. Le coin haut-gauche reste net (depart
@@ -328,11 +292,6 @@ namespace TFModFortRiseScroll
         zoomInT = 1f;
       }
 
-      // Follow players : tant que le round n'a pas commence, la fenetre de
-      // depart (cible du zoom d'intro) reste calee sur les joueurs spawnes.
-      if (!base.RoundStarted && FollowPlayersMode)
-        CenterCamOnPlayers(level);
-
       if (!base.RoundStarted && !zoomStarted)
       {
         // Vue d'ensemble tant que le zoom n'est pas declenche.
@@ -373,14 +332,6 @@ namespace TFModFortRiseScroll
       if (goalReached)
         return;
 
-      // Mode "follow players" : plus AUCUN scroll automatique, la camera suit
-      // les mouvements du groupe de joueurs.
-      if (FollowPlayersMode)
-      {
-        UpdateFollowPlayers(level);
-        return;
-      }
-
       // Acceleration progressive : toutes les N secondes, +amount dixiemes de
       // px/frame sur la vitesse de base (plafonnee a MAX_SPEED_TENTHS).
       scrollTime += Engine.TimeMult;
@@ -394,7 +345,6 @@ namespace TFModFortRiseScroll
           speedTenths = MAX_SPEED_TENTHS;
       }
       float baseSpeed = speedTenths / 10f * Engine.TimeMult;
-      bool followLeader = false; //TFModFortRiseScrollModule.Settings.ScrollCamera == TFModFortRiseScrollSettings.CameraFollowLeader;
       bool leaveBehind = TFModFortRiseScrollModule.Settings.ScrollLeaveBehind;
 
       int dirX, dirY;
@@ -408,7 +358,7 @@ namespace TFModFortRiseScroll
         camX = curPos.X;
         camY = curPos.Y;
 
-        float speed = followLeader ? LeaderControlledSpeed(level, baseSpeed, dirX, dirY) : baseSpeed;
+        float speed = baseSpeed;
         pathS += speed;
         if (pathS >= pathLen)
         {
@@ -423,7 +373,7 @@ namespace TFModFortRiseScroll
       {
         dirX = 1;
         dirY = 0;
-        float speed = followLeader ? LeaderControlledSpeed(level, baseSpeed, dirX, dirY) : baseSpeed;
+        float speed = baseSpeed;
         camX = Math.Min(camX + speed, bandMaxCamX);
       }
 
@@ -483,43 +433,6 @@ namespace TFModFortRiseScroll
       if (speed < baseSpeed) speed = baseSpeed;
       if (speed > cap) speed = cap;
       return speed;
-    }
-
-    // ------------------------------------------------------------------
-    // Mode "follow players" : la camera vise le centre de la boite englobante
-    // des joueurs vivants (recentrage proportionnel, vitesse plafonnee).
-    //   - Tout le monde va a droite -> l'ecran se decale a droite (idem gauche,
-    //     haut, bas).
-    //   - Joueurs ecartes de ~la taille de l'ecran -> la camera se fige sur cet
-    //     axe, et des murs invisibles aux bords empechent de sortir de l'ecran.
-    // Pas de wrap, pas de leaveBehind, pas de mort hors-ecran : personne ne peut
-    // etre largue puisque la camera suit tout le monde.
-    // ------------------------------------------------------------------
-    private void UpdateFollowPlayers(Level level)
-    {
-      float minX, maxX, minY, maxY;
-      if (PlayersBounds(level, out minX, out maxX, out minY, out maxY))
-      {
-        float maxCamX = Math.Max(0f, ScrollLevelSystem.TotalWidthPixels - WinW);
-        float maxCamY = Math.Max(0f, ScrollLevelSystem.TotalHeightPixels - 240f);
-        camX = FollowAxis(camX, minX, maxX, WinW, maxCamX);
-        camY = FollowAxis(camY, minY, maxY, 240f, maxCamY);
-      }
-
-      // Etat partage : camera sans direction de scroll (pas de wrap, pas de
-      // murs directionnels).
-      ScrollState.CamX = camX;
-      ScrollState.CamY = camY;
-      ScrollState.DirX = 0;
-      ScrollState.DirY = 0;
-
-      level.Camera.X = camX;
-      level.Camera.Y = camY;
-      KillVanillaBorder(level);
-
-      UpdateEdgeWalls(level);
-      ClampPlayersFollow(level);
-      UpdateGoalPortal(level);
     }
 
     // ------------------------------------------------------------------
@@ -709,32 +622,6 @@ namespace TFModFortRiseScroll
       }
     }
 
-    // Murs solides invisibles suivant la fenetre camera : gauche, droite et bas
-    // (le haut reste ouvert). De vraies collisions Solid -> le joueur peut
-    // wall-jumper sur le bord de l'ecran et se tenir debout (et sauter) sur le
-    // bord bas quand la camera ne peut plus le suivre au-dessus d'un trou.
-    // En temps normal la camera recentre le groupe avant que quiconque ne les
-    // touche ; ils n'entrent en jeu que quand la camera est figee (groupe trop
-    // ecarte) ou en retard (dodge plus rapide que la camera).
-    private void UpdateEdgeWalls(Level level)
-    {
-      int winW = (int)WinW;
-      if (wallsLevel != level)
-      {
-        wallLeft = new ScrollEdgeWall(EDGE_WALL_THICK, 240 + EDGE_WALL_EXTEND_UP);
-        wallRight = new ScrollEdgeWall(EDGE_WALL_THICK, 240 + EDGE_WALL_EXTEND_UP);
-        wallBottom = new ScrollEdgeWall(winW + 2 * EDGE_WALL_THICK, EDGE_WALL_THICK);
-        level.Add<ScrollEdgeWall>(wallLeft);
-        level.Add<ScrollEdgeWall>(wallRight);
-        level.Add<ScrollEdgeWall>(wallBottom);
-        wallsLevel = level;
-      }
-      // Surfaces exactement aux bords de la fenetre visible.
-      wallLeft.Position = new Vector2(camX - EDGE_WALL_THICK, camY - EDGE_WALL_EXTEND_UP);
-      wallRight.Position = new Vector2(camX + winW, camY - EDGE_WALL_EXTEND_UP);
-      wallBottom.Position = new Vector2(camX - EDGE_WALL_THICK, camY + 240f);
-    }
-
     // Boite englobante des joueurs vivants. Retourne false si aucun.
     private static bool PlayersBounds(Level level, out float minX, out float maxX, out float minY, out float maxY)
     {
@@ -760,74 +647,6 @@ namespace TFModFortRiseScroll
       if (v < 0f) return 0f;
       if (v > max) return max;
       return v;
-    }
-
-    // Recentrage d'un axe sur le milieu [min,max] du groupe. Si le groupe est
-    // plus large que la fenetre (marges comprises), l'axe est fige : c'est le
-    // "plus de decalage quand les joueurs sont distants de la taille de l'ecran".
-    private static float FollowAxis(float cam, float min, float max, float win, float maxCam)
-    {
-      if (max - min >= win - 2f * FOLLOW_EDGE_MARGIN)
-        return cam;
-      float target = ClampCam((min + max) / 2f - win / 2f, maxCam);
-      float step = FOLLOW_GAIN * (target - cam) * Engine.TimeMult;
-      float cap = FOLLOW_MAX_SPEED * Engine.TimeMult;
-      if (step > cap) step = cap;
-      if (step < -cap) step = -cap;
-      return cam + step;
-    }
-
-    // Filet de securite derriere les murs invisibles (UpdateEdgeWalls) : si un
-    // joueur s'est retrouve au-dela d'un bord malgre les collisions (mur qui a
-    // avance sur lui pendant un deplacement camera), on le ramene FLUSH contre
-    // la surface du mur — bornes alignees sur la hitbox joueur pour ne pas
-    // l'eloigner du mur (le wall-jump teste a 2px du bord de la hitbox). Le
-    // haut reste libre. Si le clamp le pousserait dans un solide, il est
-    // ecrase (meme regle que le mur arriere du scroll classique).
-    private void ClampPlayersFollow(Level level)
-    {
-      float winW = WinW;
-      float minX = camX + PLAYER_HALF_W;
-      float maxX = camX + winW - PLAYER_HALF_W;
-      float maxY = camY + 240f - PLAYER_FEET;
-
-      foreach (Entity entity in level.Players)
-      {
-        Player player = entity as Player;
-        if (player == null || player.Dead)
-          continue;
-
-        if (player.X < minX)
-        {
-          if (player.CollideCheck(GameTags.Solid, new Vector2(minX, player.Y)))
-          {
-            player.Die(DeathCause.Squish, -1);
-            continue;
-          }
-          player.X = minX;
-        }
-        else if (player.X > maxX)
-        {
-          if (player.CollideCheck(GameTags.Solid, new Vector2(maxX, player.Y)))
-          {
-            player.Die(DeathCause.Squish, -1);
-            continue;
-          }
-          player.X = maxX;
-        }
-
-        // Sol invisible en bas : ne se declenche que si la camera est figee
-        // (sinon elle aurait suivi le joueur qui tombe).
-        if (player.Y > maxY)
-        {
-          if (player.CollideCheck(GameTags.Solid, new Vector2(player.X, maxY)))
-          {
-            player.Die(DeathCause.Squish, -1);
-            continue;
-          }
-          player.Y = maxY;
-        }
-      }
     }
 
     private void OffscreenDeathCheck(Level level)
